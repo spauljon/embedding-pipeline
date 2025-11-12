@@ -11,7 +11,12 @@ import {
   R4_Ratio,
   R4_Reference,
   R4_time,
+  R4Coding,
+  R4Quantity,
 } from './types';
+import { BaseResource } from './base';
+import { isDefined } from 'system';
+import { effectiveDate } from 'date';
 
 /** ---------- Observation.value[x] union ---------- */
 export const R4_ObsValueX = z.object({
@@ -27,8 +32,6 @@ export const R4_ObsValueX = z.object({
   valueDateTime: R4_dateTime.optional(),
   valuePeriod: R4_Period.optional(),
 });
-
-export type R4ObsValueX = z.infer<typeof R4_ObsValueX>;
 
 /** ---------- Observation.component ---------- */
 export const R4_ObservationComponent = R4_ObsValueX.extend({
@@ -58,16 +61,18 @@ export const R4_Observation = R4_ObsValueX.extend({
   basedOn: z.array(R4_Reference).optional(),
   partOf: z.array(R4_Reference).optional(),
 
-  status: z.enum([
-    'registered',
-    'preliminary',
-    'final',
-    'amended',
-    'corrected',
-    'cancelled',
-    'entered-in-error',
-    'unknown',
-  ]).optional(),
+  status: z
+    .enum([
+      'registered',
+      'preliminary',
+      'final',
+      'amended',
+      'corrected',
+      'cancelled',
+      'entered-in-error',
+      'unknown',
+    ])
+    .optional(),
 
   category: z.array(R4_CodeableConcept).optional(),
   code: R4_CodeableConcept.optional(),
@@ -103,3 +108,63 @@ export const R4_Observation = R4_ObsValueX.extend({
 }).strict();
 
 export type R4Observation = z.infer<typeof R4_Observation>;
+
+type ObservationMetric = {
+  effective_start: Date | null;
+  code?: string | null | undefined;
+  display?: string | null | undefined;
+  value_num?: number | null | undefined;
+  unit?: string | null;
+};
+
+export class R4ObservationResource extends BaseResource<R4Observation> {
+  protected readonly schema = R4_Observation;
+
+  encode(obs: R4Observation): string {
+    const parts: string[] = [];
+    for (const metric of this.generateMetrics(obs)) {
+      parts.push(`Patient had ${metric.code}/${metric.display} 
+ of ${metric.value_num} ${metric.unit} 
+ on ${metric.effective_start?.toLocaleDateString() ?? 'unknown date'}`);
+    }
+
+    return parts.join('\n') ?? '';
+  }
+
+  private *generateMetrics(
+    observation: R4Observation
+  ): Generator<ObservationMetric, void, unknown> {
+    const metric: ObservationMetric = {
+      effective_start: effectiveDate(observation),
+    };
+
+    if (isDefined(observation.valueQuantity)) {
+      const quant = observation.valueQuantity;
+      const coding = observation.code?.coding?.[0];
+
+      this.completeMetric(metric, coding, quant);
+      yield metric;
+    }
+    for (const comp of observation.component ?? []) {
+      if (isDefined(comp.valueQuantity)) {
+        const quant = comp.valueQuantity;
+        const coding = comp.code?.coding?.[0];
+
+        this.completeMetric(metric, coding, quant);
+
+        yield metric;
+      }
+    }
+  }
+
+  private completeMetric(
+    metric: ObservationMetric,
+    coding?: R4Coding,
+    quantity?: R4Quantity
+  ) {
+    metric.code = coding?.code ?? null;
+    metric.display = coding?.display ?? null;
+    metric.value_num = quantity?.value ?? null;
+    metric.unit = quantity?.unit ?? null;
+  }
+}

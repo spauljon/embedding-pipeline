@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { R4_CodeableConcept, R4_Period, R4_Reference } from './types';
+import { BaseResource } from './base';
+import { validDate } from '../../date';
 
 export const R4_Condition = z.object({
   resourceType: z.literal('Condition'),
@@ -15,3 +17,21 @@ export const R4_Condition = z.object({
 });
 
 export type R4Condition = z.infer<typeof R4_Condition>;
+
+export class R4ConditionResource extends BaseResource<R4Condition> {
+  protected readonly schema = R4_Condition;
+
+  encode(condition: R4Condition): string {
+    const display =
+      (condition.code?.coding?.[0]?.display ??
+        condition.code?.text ??
+        'Unknown') + ' condition';
+    const onset =
+      validDate(
+        condition.onsetDateTime ?? condition.onsetPeriod?.start
+      )?.toLocaleDateString() ?? 'unknown date';
+    const status = condition.clinicalStatus?.coding?.[0]?.code || 'unknown';
+
+    return `Patient has ${display}, onset ${onset}, status: ${status}`;
+  }
+}
